@@ -162,15 +162,24 @@ function ChatsTab() {
   }, []);
 
   useEffect(() => {
-    if (!selectedUser) return;
-    const fetchMessages = async () => {
-      const q = query(collection(db, "messages"), where("userId", "==", selectedUser.id), orderBy("createdAt", "desc"));
+  if (!selectedUser) return;
+  const fetchMessages = async () => {
+    try {
+      const q = query(
+        collection(db, "messages"), 
+        where("userId", "==", selectedUser.id),
+        orderBy("createdAt", "desc")
+      );
       const querySnapshot = await getDocs(q);
       setMessages(querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
-    };
-    fetchMessages();
-  }, [selectedUser]);
-
+    } catch (error) {
+      console.error("Ошибка Firebase:", error);
+      Alert.alert("Ошибка базы", "Скорее всего, нужен индекс. Текст: " + error.message);
+    }
+  };
+  fetchMessages();
+}, [selectedUser]);
+  
   const sendAnnouncement = async () => {
     if (!announcementText.trim()) return;
     setIsAnnouncing(true);
