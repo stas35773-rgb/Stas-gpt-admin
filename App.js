@@ -26,13 +26,16 @@ export default function App() {
 
   if (loading) return <View style={s.center}><ActivityIndicator color="#fff" size="large" /></View>;
   if (!user) return <LoginScreen />;
+  
   if (role !== 'admin' && role !== 'developer') {
     return (
       <View style={s.center}>
         <Ionicons name="shield-half" size={60} color="#f87171" />
         <Text style={{ color: '#f87171', fontSize: 20, fontWeight: 'bold', marginTop: 20 }}>Доступ запрещен</Text>
-        <Text style={{ color: '#888', marginTop: 10, textAlign: 'center' }}>У вас нет прав администратора или разработчика.</Text>
-        <TouchableOpacity onPress={() => signOut(auth)} style={s.btn}><Text style={s.btnText}>Выйти</Text></TouchableOpacity>
+        <Text style={{ color: '#888', marginTop: 10, textAlign: 'center' }}>У вас нет прав администратора.</Text>
+        <TouchableOpacity onPress={() => signOut(auth)} style={s.btn}>
+          <Text style={s.btnText}>Выйти</Text>
+        </TouchableOpacity>
       </View>
     );
   }
@@ -84,8 +87,7 @@ function Dashboard({ role, currentUid }) {
       {activeTab === 'users' ? <UsersTab currentUserRole={role} currentUid={currentUid} /> : <ChatsTab />}
     </View>
   );
-}
-
+                                           }
 function UsersTab({ currentUserRole, currentUid }) {
   const [users, setUsers] = useState([]);
 
@@ -101,6 +103,16 @@ function UsersTab({ currentUserRole, currentUid }) {
     fetchUsers();
   };
 
+  const togglePlan = async (userId, currentPlan) => {
+    let newPlan = 'free';
+    if (currentPlan === 'free' || !currentPlan) newPlan = 'plus';
+    else if (currentPlan === 'plus') newPlan = 'pro';
+    else newPlan = 'free';
+
+    await updateDoc(doc(db, "users", userId), { plan: newPlan });
+    fetchUsers();
+  };
+
   const toggleRole = async (targetUserId, targetRole) => {
     if (currentUserRole === 'admin' && targetRole === 'developer') {
       return Alert.alert('Ошибка', 'Администратор не может изменить роль разработчика.');
@@ -109,6 +121,7 @@ function UsersTab({ currentUserRole, currentUid }) {
     if (targetRole === 'user') newRole = 'admin';
     else if (targetRole === 'admin') newRole = 'user';
     else if (targetRole === 'developer') newRole = 'admin';
+    
     await updateDoc(doc(db, "users", targetUserId), { role: newRole });
     fetchUsers();
   };
@@ -125,8 +138,11 @@ function UsersTab({ currentUserRole, currentUid }) {
       {users.map((u) => (
         <View key={u.id} style={s.userCard}>
           <View style={{ flex: 1 }}>
-            <Text style={s.userEmail}>{u.email} {u.id === currentUid ? '(Вы)' : ''}</Text>
-            <Text style={s.userRole}>Роль: <Text style={{color: u.role === 'developer' ? '#6ee7b7' : u.role === 'admin' ? '#fbbf24' : '#888'}}>{u.role.toUpperCase()}</Text> {u.blocked ? ' | 🔴 Блок' : ' | 🟢 Активен'}</Text>
+            <Text style={s.userEmail}>
+              {u.email} {u.id === currentUid ? '(Вы)' : ''} 
+              {u.plan === 'pro' ? ' 👑' : u.plan === 'plus' ? ' ⭐' : ''}
+            </Text>
+            <Text style={s.userRole}>Роль: <Text style={{color: u.role === 'developer' ? '#6ee7b7' : u.role === 'admin' ? '#fbbf24' : '#888'}}>{u.role.toUpperCase()}</Text> | Подписка: <Text style={{color: u.plan === 'pro' ? '#a78bfa' : u.plan === 'plus' ? '#34d399' : '#888'}}>{(u.plan || 'FREE').toUpperCase()}</Text> {u.blocked ? ' | 🔴 Блок' : ''}</Text>
           </View>
           <View style={s.actionRow}>
             {u.id !== currentUid && (
@@ -134,9 +150,16 @@ function UsersTab({ currentUserRole, currentUid }) {
                 <Text style={s.actionText}>{u.blocked ? 'Разблокировать' : 'Блок'}</Text>
               </TouchableOpacity>
             )}
+            
+            <TouchableOpacity style={[s.actionBtn, { backgroundColor: u.plan === 'pro' ? '#a78bfa' : (u.plan === 'plus' ? '#34d399' : '#fbbf24'), marginLeft: 8 }]} onPress={() => togglePlan(u.id, u.plan)}>
+              <Text style={s.actionText}>
+                {u.plan === 'pro' ? 'Снять Pro' : u.plan === 'plus' ? 'Сделать Pro' : 'Дать Plus'}
+              </Text>
+            </TouchableOpacity>
+
             {canChangeRole(u.role, u.id) && (
               <TouchableOpacity style={[s.actionBtn, { backgroundColor: u.role === 'admin' ? '#fbbf24' : (u.role === 'developer' ? '#f87171' : '#3b82f6'), marginLeft: 8 }]} onPress={() => toggleRole(u.id, u.role)}>
-                <Text style={s.actionText}>{u.role === 'user' ? 'Сделать админом' : u.role === 'admin' ? 'Снять админа' : 'Снять разраба'}</Text>
+                <Text style={s.actionText}>{u.role === 'user' ? 'Админ' : u.role === 'admin' ? 'Юзер' : 'Снять разраба'}</Text>
               </TouchableOpacity>
             )}
           </View>
@@ -162,24 +185,25 @@ function ChatsTab() {
   }, []);
 
   useEffect(() => {
-  if (!selectedUser) return;
-  const fetchMessages = async () => {
-    try {
-      const q = query(
-        collection(db, "messages"), 
-        where("userId", "==", selectedUser.id),
-        orderBy("createdAt", "desc")
-      );
-      const querySnapshot = await getDocs(q);
-      setMessages(querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
-    } catch (error) {
-      console.error("Ошибка Firebase:", error);
-      Alert.alert("Ошибка базы", "Скорее всего, нужен индекс. Текст: " + error.message);
-    }
-  };
-  fetchMessages();
-}, [selectedUser]);
-  
+    if (!selectedUser) return;
+    const fetchMessages = async () => {
+      try {
+        const q = query(collection(db, "messages"), where("userId", "==", selectedUser.id));
+        const querySnapshot = await getDocs(q);
+        const msgs = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        msgs.sort((a, b) => {
+          const dateA = a.createdAt ? a.createdAt.toMillis() : 0;
+          const dateB = b.createdAt ? b.createdAt.toMillis() : 0;
+          return dateB - dateA;
+        });
+        setMessages(msgs);
+      } catch (error) {
+        Alert.alert("Ошибка", error.message);
+      }
+    };
+    fetchMessages();
+  }, [selectedUser]);
+
   const sendAnnouncement = async () => {
     if (!announcementText.trim()) return;
     setIsAnnouncing(true);
